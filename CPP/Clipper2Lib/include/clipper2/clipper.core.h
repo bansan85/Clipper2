@@ -953,7 +953,7 @@ namespace Clipper2Lib
     const Point<T>& c, const Point<T>& d)
   {
     CLIPPER2_NO_FP_CONTRACT
-    static_assert(std::is_floating_point<T>::value, "T must be floating point");
+    static_assert(std::is_arithmetic<T>::value, "T must be arithmetic");
     // float is promoted to double, while long double keeps its own precision
     using F = typename std::common_type<T, double>::type;
 
