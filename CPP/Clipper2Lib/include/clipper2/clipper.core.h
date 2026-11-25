@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <numeric>
 #include <cmath>
+#include <limits>
 
 // Fusing a * b + c into one rounding moves values that are then rounded to integers, so the
 // output would depend on the compiler and target. Clang fuses by default wherever FMA exists, so
@@ -92,7 +93,7 @@ namespace Clipper2Lib
 
   static const double MAX_DBL = (std::numeric_limits<double>::max)();
 
-  static void DoError([[maybe_unused]] int error_code)
+  static void DoError(int error_code)
   {
 #if (defined(__cpp_exceptions) && __cpp_exceptions) || (defined(__EXCEPTIONS) && __EXCEPTIONS)
     switch (error_code)
@@ -116,12 +117,22 @@ namespace Clipper2Lib
 #endif
   }
 
+  template <typename...>
+  struct voider { using type = void; };
+
   // can we call std::round on T? (default false) (#824)
   template <typename T, typename = void>
   struct is_round_invocable : std::false_type {};
 
   template <typename T>
-  struct is_round_invocable<T, std::void_t<decltype(std::round(std::declval<T>()))>> : std::true_type {};
+  struct is_round_invocable<T, typename voider<decltype(std::round(std::declval<T>()))>::type> : std::true_type {};
+
+  // clamp of C++17
+  template <typename T>
+  inline const T& Clamp(const T& v, const T& lo, const T& hi)
+  {
+    return (v < lo) ? lo : (hi < v) ? hi : v;
+  }
 
 
   //By far the most widely used filling rules for polygons are EvenOdd
@@ -145,8 +156,8 @@ namespace Clipper2Lib
     template <typename T2>
     inline void Init(const T2 x_ = 0, const T2 y_ = 0, const z_type z_ = 0)
     {
-      if constexpr (std::is_integral_v<T> &&
-        is_round_invocable<T2>::value && !std::is_integral_v<T2>)
+      if (std::is_integral<T>::value &&
+        is_round_invocable<T2>::value && !std::is_integral<T2>::value)
       {
         x = static_cast<T>(std::round(x_));
         y = static_cast<T>(std::round(y_));
@@ -199,8 +210,8 @@ namespace Clipper2Lib
     template <typename T2>
     inline void Init(const T2 x_ = 0, const T2 y_ = 0)
     {
-      if constexpr (std::is_integral_v<T> &&
-        is_round_invocable<T2>::value && !std::is_integral_v<T2>)
+      if (std::is_integral<T>::value &&
+        is_round_invocable<T2>::value && !std::is_integral<T2>::value)
       {
         x = static_cast<T>(std::round(x_));
         y = static_cast<T>(std::round(y_));
@@ -429,8 +440,8 @@ namespace Clipper2Lib
   {
     Rect<T1> result;
 
-    if constexpr (std::is_integral_v<T1> &&
-      is_round_invocable<T2>::value && !std::is_integral_v<T2>)
+    if (std::is_integral<T1>::value &&
+      is_round_invocable<T2>::value && !std::is_integral<T2>::value)
     {
       result.left = static_cast<T1>(std::round(rect.left * scale));
       result.top = static_cast<T1>(std::round(rect.top * scale));
@@ -559,11 +570,11 @@ namespace Clipper2Lib
     result.reserve(path.size());
 #ifdef USINGZ
     std::transform(path.begin(), path.end(), back_inserter(result),
-      [scale_x, scale_y](const auto& pt)
+      [scale_x, scale_y](const Point<T2>& pt)
       { return Point<T1>(pt.x * scale_x, pt.y * scale_y, pt.z); });
 #else
     std::transform(path.begin(), path.end(), back_inserter(result),
-      [scale_x, scale_y](const auto& pt)
+      [scale_x, scale_y](const Point<T2>& pt)
       { return Point<T1>(pt.x * scale_x, pt.y * scale_y); });
 #endif
     return result;
@@ -582,7 +593,7 @@ namespace Clipper2Lib
   {
     Paths<T1> result;
 
-    if constexpr (std::is_integral_v<T1>)
+    if (std::is_integral<T1>::value)
     {
       RectD r = GetBounds<double, T2>(paths);
       if ((r.left * scale_x) < min_coord ||
@@ -598,7 +609,7 @@ namespace Clipper2Lib
 
     result.reserve(paths.size());
     std::transform(paths.begin(), paths.end(), back_inserter(result),
-      [=, &error_code](const auto& path)
+      [=, &error_code](const Path<T2>& path)
       { return ScalePath<T1, T2>(path, scale_x, scale_y, error_code); });
     return result;
   }
@@ -739,8 +750,8 @@ namespace Clipper2Lib
 
   struct UInt128Struct
   {
-    const uint64_t lo = 0;
-    const uint64_t hi = 0;
+    const uint64_t lo;
+    const uint64_t hi;
 
     bool operator==(const UInt128Struct& other) const
     {
@@ -942,9 +953,9 @@ namespace Clipper2Lib
     const Point<T>& c, const Point<T>& d)
   {
     CLIPPER2_NO_FP_CONTRACT
-    static_assert(std::is_floating_point_v<T>);
+    static_assert(std::is_floating_point<T>::value, "T must be floating point");
     // float is promoted to double, while long double keeps its own precision
-    using F = std::common_type_t<T, double>;
+    using F = typename std::common_type<T, double>::type;
 
     // each difference is split into its rounded value and that value's error
     auto two_diff = [](F p, F q, F* r)
@@ -1046,9 +1057,9 @@ namespace Clipper2Lib
     CLIPPER2_NO_FP_CONTRACT
     // integer segments are evaluated from their bottom end, as the sweep does, so that
     // a shared edge rounds to the same point whichever way round it is given
-    const bool rev1 = std::is_integral_v<T> &&
+    const bool rev1 = std::is_integral<T>::value &&
       (seg1b.y > seg1a.y || (seg1b.y == seg1a.y && seg1b.x < seg1a.x));
-    const bool rev2 = std::is_integral_v<T> &&
+    const bool rev2 = std::is_integral<T>::value &&
       (seg2b.y > seg2a.y || (seg2b.y == seg2a.y && seg2b.x < seg2a.x));
     const Point<T>& ln1a = rev1 ? seg1b : seg1a;
     const Point<T>& ln1b = rev1 ? seg1a : seg1b;
@@ -1056,9 +1067,9 @@ namespace Clipper2Lib
     const Point<T>& ln2b = rev2 ? seg2a : seg2b;
 
     // integers are widened to 64 bits so that narrower types can't overflow when subtracted
-    auto wide = [](T v)
+    auto wide = [](T v) -> typename std::conditional<std::is_integral<T>::value, int64_t, T>::type
     {
-      if constexpr (std::is_integral_v<T>) return static_cast<int64_t>(v);
+      if (std::is_integral<T>::value) return static_cast<int64_t>(v);
       else return v;
     };
 
@@ -1075,7 +1086,7 @@ namespace Clipper2Lib
     // whether seg1's ends straddle seg2's line can be decided exactly
     int side_a, side_b, heading;
 
-    if constexpr (std::is_integral_v<T>)
+    if (std::is_integral<T>::value)
     {
       // in 64 bits, so that narrower types can't overflow
       const Point64 a1(ln1a), b1(ln1b), a2(ln2a), b2(ln2b);
@@ -1115,9 +1126,9 @@ namespace Clipper2Lib
       // https://github.com/AngusJohnson/Clipper2/issues/317#issuecomment-1314023253
       // The crossing is found relative to the middle of the segments' common extent,
       // which limits the loss of precision with large coordinates.
-      auto mid = [](T lo, T hi)
+      auto mid = [](T lo, T hi) -> typename std::conditional<std::is_integral<T>::value, int64_t, double>::type
       {
-        if constexpr (std::is_integral_v<T>) return (static_cast<int64_t>(lo) + hi) >> 1;
+        if (std::is_integral<T>::value) return (static_cast<int64_t>(lo) + static_cast<int64_t>(hi)) >> 1;
         else return (lo + hi) / 2.0;
       };
       const auto origin_x = mid((std::max)((std::min)(ln1a.x, ln1b.x), (std::min)(ln2a.x, ln2b.x)),
@@ -1135,28 +1146,28 @@ namespace Clipper2Lib
       const T max_x = (std::max)(ln1a.x, ln1b.x);
       const T min_y = (std::min)(ln1a.y, ln1b.y);
       const T max_y = (std::max)(ln1a.y, ln1b.y);
-      const double local_x = std::clamp(hit_x, static_cast<double>(min_x - origin_x),
+      const double local_x = Clamp(hit_x, static_cast<double>(min_x - origin_x),
         static_cast<double>(max_x - origin_x));
-      const double local_y = std::clamp(hit_y, static_cast<double>(min_y - origin_y),
+      const double local_y = Clamp(hit_y, static_cast<double>(min_y - origin_y),
         static_cast<double>(max_y - origin_y));
 
-      using O = std::remove_const_t<decltype(origin_x)>;
+      using O = typename std::remove_const<decltype(origin_x)>::type;
 
-      if constexpr (std::is_integral_v<T>)
+      if (std::is_integral<T>::value)
       {
-        ip.x = static_cast<T>(std::clamp<O>(origin_x + static_cast<O>(RoundToInt64(local_x)), min_x, max_x));
-        ip.y = static_cast<T>(std::clamp<O>(origin_y + static_cast<O>(RoundToInt64(local_y)), min_y, max_y));
+        ip.x = static_cast<T>(Clamp<O>(origin_x + static_cast<O>(RoundToInt64(local_x)), min_x, max_x));
+        ip.y = static_cast<T>(Clamp<O>(origin_y + static_cast<O>(RoundToInt64(local_y)), min_y, max_y));
       }
       else
       {
-        ip.x = static_cast<T>(std::clamp<O>(origin_x + local_x, min_x, max_x));
-        ip.y = static_cast<T>(std::clamp<O>(origin_y + local_y, min_y, max_y));
+        ip.x = static_cast<T>(Clamp<O>(origin_x + local_x, min_x, max_x));
+        ip.y = static_cast<T>(Clamp<O>(origin_y + local_y, min_y, max_y));
       }
 
 #else
       // rounding rather than truncating toward zero keeps 'ip' within half a unit, and
       // rounding the absolute value resolves an exact tie the same way for any segment
-      if constexpr (std::is_integral_v<T>)
+      if (std::is_integral<T>::value)
       {
         ip.x = static_cast<T>(RoundToInt64(ln1a.x + t * dx1));
         ip.y = static_cast<T>(RoundToInt64(ln1a.y + t * dy1));
@@ -1261,7 +1272,7 @@ namespace Clipper2Lib
         static_cast<double>(offPt.y - seg1.y) * dy) /
       (Sqr(dx) + Sqr(dy));
     if (q < 0) q = 0; else if (q > 1) q = 1;
-    if constexpr (std::is_integral_v<T>)
+    if (std::is_integral<T>::value)
       return Point<T>(
         seg1.x + static_cast<T>(RoundToInt64(q * dx)),
         seg1.y + static_cast<T>(RoundToInt64(q * dy)));
