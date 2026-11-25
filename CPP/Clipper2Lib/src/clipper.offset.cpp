@@ -248,7 +248,8 @@ public:
 
 		while (!stack.empty())
 		{
-			const auto [level_idx, node_idx] = stack.back();
+			const size_t level_idx = stack.back().first;
+			const size_t node_idx = stack.back().second;
 			stack.pop_back();
 			const Level& level = levels_[level_idx];
 			const Node& node = level.nodes[node_idx];
@@ -366,7 +367,7 @@ public:
 	{
 		if (polygon.size() < 64) return PointInPolygon(pt, polygon);
 
-		if (!indexes_[polygon_idx]) indexes_[polygon_idx] = std::make_unique<PolygonIndex>(polygon);
+		if (!indexes_[polygon_idx]) indexes_[polygon_idx].reset(new PolygonIndex(polygon));
 
 		return indexes_[polygon_idx]->Locate(pt);
 	}
@@ -923,12 +924,12 @@ void ClipperOffset::SetGroupOrientations()
 
 	// the outers are active, so a hole looking for one skips the holes around it. Holes inside
 	// their own group's outer don't need the tree at all.
-	std::optional<BoundsTree> tree;
+	std::unique_ptr<BoundsTree> tree;
 
 	auto get_tree = [&]() -> BoundsTree& {
 		if (tree) return *tree;
 
-		tree.emplace(bounds);
+		tree.reset(new BoundsTree(bounds));
 
 		for (size_t i = 0; i < paths.size(); ++i)
 			tree->SetActive(i, is_outer(i));
