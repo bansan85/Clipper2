@@ -297,6 +297,7 @@ private:
 		return order;
 	}
 };
+constexpr size_t BoundsTree::node_size;
 
 // Locates points in one polygon with the same result as PointInPolygon, but visits only the
 // edges whose bounds hold the point, then those crossing the point's y to its left. The
